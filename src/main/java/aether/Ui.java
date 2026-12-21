@@ -18,6 +18,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -334,6 +335,16 @@ final class Ui implements TabExecutor, Listener {
         target.getWorld().spawnParticle(Particle.END_ROD, target.getLocation().add(0, 1, 0), 60, 0.4, 0.8, 0.4, 0.05);
         target.getWorld().playSound(target.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 1f, 1.5f);
         AetherPlugin.msg(p, target.getName() + " is now a Servant of the Aether.");
+    }
+
+    /** Backup trigger: the swap-hands key (F) while holding The Aether. */
+    @EventHandler public void onSwap(PlayerSwapHandItemsEvent e) {
+        Player p = e.getPlayer();
+        if (!holding(p)) return;
+        e.setCancelled(true);
+        Integer pick = selected.get(p.getUniqueId());
+        if (!p.isSneaking() && pick != null) fire(p, pick);
+        else if (hasPowers(p)) open(p, "main");
     }
 
     private boolean holding(Player p) {
