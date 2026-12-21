@@ -50,6 +50,7 @@ final class Ui implements TabExecutor, Listener {
     private final Map<UUID, Integer> selected = new HashMap<>(); // 0-8 abilities, 9-12 specials
     private final Set<String> cooling = new HashSet<>();
     private final Set<UUID> noAura = new HashSet<>();
+    private final Set<UUID> debugging = new HashSet<>();
     private double spin;
 
     Ui(AetherPlugin plugin, Relics relics) {
@@ -82,6 +83,11 @@ final class Ui implements TabExecutor, Listener {
                 else return plugin.onCommand(s, c, label, new String[0]);
             }
             case "tear" -> giveTear(p, args);
+            case "debug" -> {
+                if (!debugging.remove(p.getUniqueId())) debugging.add(p.getUniqueId());
+                AetherPlugin.msg(p, "Debug " + (debugging.contains(p.getUniqueId()) ? "on. Now right-click." : "off.")
+                        + " Version " + plugin.getPluginMeta().getVersion());
+            }
             case "guide" -> open(p, "guide");
             case "ranks" -> open(p, "ranks");
             case "info" -> {
@@ -257,6 +263,12 @@ final class Ui implements TabExecutor, Listener {
     @EventHandler public void onUse(PlayerInteractEvent e) {
         if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
         Player p = e.getPlayer();
+        if (debugging.contains(p.getUniqueId())) {
+            Integer chosen = selected.get(p.getUniqueId());
+            AetherPlugin.msg(p, "Click seen. holdingAether=" + holding(p)
+                    + " holderListed=" + plugin.listed("holder", p.getUniqueId()) + " cursed=" + relics.cursed(p)
+                    + " sneaking=" + p.isSneaking() + " selected=" + (chosen == null ? "none" : nameOf(chosen)));
+        }
         if (e.getItem() == null || !holding(p)) return;
         e.setCancelled(true);
         Integer pick = selected.get(p.getUniqueId());
