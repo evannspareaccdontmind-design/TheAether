@@ -31,6 +31,7 @@ public class AetherPlugin extends JavaPlugin implements Listener {
     private final Set<UUID> charging = new HashSet<>();
 
     private Relics relics;
+    Extras extras;
 
     private static final class Shield { double left; long end; Shield(double l, long e) { left = l; end = e; } }
     private record Gate(Location at, UUID target, long end) {}
@@ -49,15 +50,38 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, this::tick, 2L, 2L);
         relics = new Relics(this);
         getServer().getPluginManager().registerEvents(relics, this);
+        extras = new Extras(this, relics);
+        getServer().getPluginManager().registerEvents(extras, this);
     }
 
     @Override public void onDisable() {
-        for (Player p : Bukkit.getOnlinePlayers()) end(p);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            end(p);
+            if (extras != null) extras.reset(p);
+        }
     }
 
     // ---------- access ----------
     boolean listed(String rank, UUID id) {
         return getConfig().getStringList("whitelist." + rank).stream().anyMatch(s -> s.equalsIgnoreCase(id.toString()));
+    }
+
+    static final String[] RANKS = {"", "Servant of the Aether", "Aetherling", "Aetherborn", "Aether Sentinel",
+            "Aether Ascendant", "Aether Archon", "Aether Theos", "Aether Eon", "Holder of the Aether"};
+    private static final int[] RANK_COLORS = {0xFFFFFF, 0xAAB4C8, 0x87CEFA, 0x55AAFF, 0x55DDAA,
+            0xBB99FF, 0xFFCC66, 0xEEEE88, 0xFF99EE, 0xFFAA33};
+
+    /** 0 = none, 1-7 given by the bearer, 8 = second whitelist, 9 = holder whitelist. */
+    int rank(UUID id) {
+        if (listed("holder", id)) return 9;
+        if (listed("second", id)) return 8;
+        return relics == null ? 0 : relics.data.getInt("rank." + id);
+    }
+
+    boolean bound(UUID id) { int r = rank(id); return r >= 1 && r <= 8; }
+
+    static Component rankName(int rank) {
+        return Component.text(RANKS[rank], net.kyori.adventure.text.format.TextColor.color(RANK_COLORS[rank]));
     }
 
     private boolean can(Player p, Ability a) {
@@ -76,12 +100,34 @@ public class AetherPlugin extends JavaPlugin implements Listener {
 
     // ---------- command ----------
     @Override public boolean onCommand(CommandSender s, Command c, String label, String[] args) {
+        if (args.length > 0 && (args[0].equalsIgnoreCase("grant") || args[0].equalsIgnoreCase("revoke"))) {
+            extras.command(s, args);
+            return true;
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("item")) {
+            if (!(s instanceof Player p) || !listed("holder", p.getUniqueId())) msg(s, "Only the bearer can claim the Aether.");
+            else if (relics.hasAether(p)) msg(p, "You already carry the Aether.");
+            else relics.give(p, p, false);
+            return true;
+        }
         if (args.length > 0) { admin(s, args); return true; }
         if (!(s instanceof Player p)) return true;
-        if (Arrays.stream(Ability.values()).noneMatch(a -> can(p, a))) { msg(p, "The Aether does not answer you."); return true; }
+        if (Arrays.stream(Ability.values()).noneMatch(a -> can(p, a))) {
+            int r = rank(p.getUniqueId());
+            if (r == 0) msg(p, "The Aether does not answer you.");
+            else if (r == 9) msg(p, "Claim your item with /aether item.");
+            else p.sendMessage(Component.text("Your rank: ").append(rankName(r)));
+            return true;
+        }
         Menu menu = new Menu(false);
         menu.inv = Bukkit.createInventory(menu, 18, Component.text("The Aether"));
         if (listed("holder", p.getUniqueId())) menu.inv.setItem(13, item(Material.GOLD_INGOT, "Bind the second rank"));
+        if (listed("holder", p.getUniqueId())) {
+            menu.inv.setItem(9, item(Material.LIGHTNING_ROD, "Stormwrath of the Heavens"));
+            menu.inv.setItem(10, item(Material.ECHO_SHARD, "Skyscream"));
+            menu.inv.setItem(11, item(Material.GOLD_NUGGET, "Aether Whisper (on/off)"));
+            menu.inv.setItem(12, item(Material.GLASS, "Vanish (on/off)"));
+        }
         for (Ability a : Ability.values()) if (can(p, a)) menu.inv.setItem(a.ordinal(), item(a.icon, a.title));
         p.openInventory(menu.inv);
         return true;
@@ -153,6 +199,8 @@ public class AetherPlugin extends JavaPlugin implements Listener {
                 if (target != null) openGate(p, Bukkit.getPlayer(target));
             } else if (slot == 13 && listed("holder", p.getUniqueId()) && relics.hasAether(p)) {
                 relics.openServants(p);
+            } else if (slot >= 9 && slot <= 12) {
+                extras.menu(p, slot);
             } else if (slot >= 0 && slot < Ability.values().length) {
                 use(p, Ability.values()[slot]);
             }
@@ -254,7 +302,7 @@ public class AetherPlugin extends JavaPlugin implements Listener {
             if (t instanceof Player other) {
                 if (!getConfig().getBoolean("damage-players")) continue;
                 if (getConfig().getBoolean("protect-whitelisted")
-                        && (listed("holder", other.getUniqueId()) || listed("second", other.getUniqueId()))) continue;
+                        && rank(other.getUniqueId()) > 0) continue;
             } else if (!(t instanceof Enemy)) continue;
             double before = t.getHealth() + t.getAbsorptionAmount();
             t.damage(damage, p);

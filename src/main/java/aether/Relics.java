@@ -29,7 +29,7 @@ final class Relics implements Listener {
     private final AetherPlugin plugin;
     private final NamespacedKey aether, weapon;
     private final File file;
-    private final YamlConfiguration data;
+    final YamlConfiguration data;
     private int ticks;
 
     private static final class Menu implements InventoryHolder {
@@ -49,7 +49,7 @@ final class Relics implements Listener {
         plugin.getServer().getScheduler().runTaskTimer(plugin, this::tick, 20L, 20L);
     }
 
-    private void save() {
+    void save() {
         try { data.save(file); }
         catch (IOException e) { plugin.getLogger().warning("Could not save data.yml: " + e.getMessage()); }
     }
@@ -71,12 +71,12 @@ final class Relics implements Listener {
 
     void give(CommandSender sender, Player p, boolean isWeapon) {
         if (!isWeapon && (!plugin.listed("holder", p.getUniqueId()) || cursed(p))) {
-            AetherPlugin.msg(sender, "They must be on the holder whitelist and not cursed.");
+            AetherPlugin.msg(sender, "The Aether needs a whitelisted bearer who is not cursed.");
             return;
         }
         ItemStack item = new ItemStack(isWeapon ? Material.NETHERITE_SWORD : Material.NETHER_STAR);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Component.text(isWeapon ? "✦ Skyrender, Bane of the Aether ✦" : "✦ The Aether ✦",
+        meta.displayName(Component.text(isWeapon ? "✦ Skyrender, Bane of the Aether ✦" : "The Aether",
                 isWeapon ? NamedTextColor.RED : NamedTextColor.GOLD));
         meta.lore(List.of(Component.text(isWeapon ? "Right-click the bearer to destroy their Aether." : "The heavens answer its bearer.",
                 NamedTextColor.GRAY)));
@@ -92,7 +92,8 @@ final class Relics implements Listener {
     }
 
     private int level(UUID servant, String name) {
-        return data.getInt("servants." + servant + "." + name, plugin.getConfig().getInt("servant-effects." + name));
+        return data.getInt("servants." + servant + "." + name,
+                plugin.getConfig().getInt("rank-effects." + plugin.rank(servant) + "." + name));
     }
 
     private void tick() {
@@ -105,7 +106,8 @@ final class Relics implements Listener {
         }
         for (Player p : Bukkit.getOnlinePlayers()) {
             UUID id = p.getUniqueId();
-            if (plugin.listed("second", id)) for (String b : BUFFS) buff(p, b, level(id, b));
+            if (plugin.getConfig().getBoolean("show-rank-names")) showRank(p);
+            if (plugin.bound(id)) for (String b : BUFFS) buff(p, b, level(id, b));
             if (!plugin.listed("holder", id) || !hasAether(p)) continue;
             for (String b : BUFFS) buff(p, b, plugin.getConfig().getInt("bearer-effects." + b));
             double range = plugin.getConfig().getDouble("heartbeat-range");
@@ -114,6 +116,21 @@ final class Relics implements Listener {
             if (!near) continue;
             p.playSound(p.getLocation(), Sound.ENTITY_WARDEN_HEARTBEAT, 1f, 1f);
             if (ticks % 15 == 0) AetherPlugin.msg(p, "The Aether trembles. Skyrender is near.");
+        }
+    }
+
+    private final Set<UUID> named = new HashSet<>();
+
+    private void showRank(Player p) {
+        int rank = plugin.rank(p.getUniqueId());
+        if (rank > 0) {
+            Component name = Component.text("[").append(AetherPlugin.rankName(rank)).append(Component.text("] " + p.getName()));
+            p.displayName(name);
+            p.playerListName(name);
+            named.add(p.getUniqueId());
+        } else if (named.remove(p.getUniqueId())) {
+            p.displayName(null);
+            p.playerListName(null);
         }
     }
 
@@ -208,24 +225,27 @@ final class Relics implements Listener {
     // ---------- binding the second rank ----------
     void openServants(Player p) {
         Menu menu = new Menu(null);
-        menu.inv = Bukkit.createInventory(menu, 54, Component.text("Bind the second rank"));
+        menu.inv = Bukkit.createInventory(menu, 54, Component.text("Aether ranks"));
         int slot = 0;
         for (Player o : Bukkit.getOnlinePlayers()) {
             if (o == p || !p.canSee(o) || plugin.listed("holder", o.getUniqueId()) || slot >= 54) continue;
-            boolean bound = plugin.listed("second", o.getUniqueId());
+            int rank = plugin.rank(o.getUniqueId());
+            boolean bound = rank > 0;
             menu.players.put(slot, o.getUniqueId());
             menu.inv.setItem(slot++, AetherPlugin.item(bound ? Material.GOLD_BLOCK : Material.PLAYER_HEAD,
-                    o.getName() + (bound ? " (bound)" : " (click to bind)")));
+                    o.getName() + (bound ? " - " + AetherPlugin.RANKS[rank] : " (click to bind)")));
         }
         p.openInventory(menu.inv);
     }
 
     private void openEffects(Player p, UUID servant) {
         Menu menu = new Menu(servant);
-        menu.inv = Bukkit.createInventory(menu, 9, Component.text("Left +1, right -1"));
+        menu.inv = Bukkit.createInventory(menu, 18, Component.text(AetherPlugin.RANKS[plugin.rank(servant)]));
         for (int i = 0; i < BUFFS.size(); i++)
             menu.inv.setItem(i, AetherPlugin.item(Material.POTION, BUFFS.get(i).replace('_', ' ') + ": " + level(servant, BUFFS.get(i))));
         menu.inv.setItem(8, AetherPlugin.item(Material.BARRIER, "Release"));
+        menu.inv.setItem(12, AetherPlugin.item(Material.LIME_DYE, "Promote"));
+        menu.inv.setItem(14, AetherPlugin.item(Material.RED_DYE, "Demote"));
         p.openInventory(menu.inv);
     }
 
@@ -233,18 +253,33 @@ final class Relics implements Listener {
         if (menu.servant == null) {
             UUID id = menu.players.get(slot);
             if (id == null) return;
-            if (!plugin.listed("second", id)) {
-                plugin.setListed("second", id, true);
+            if (plugin.rank(id) == 0) {
+                data.set("rank." + id, 1);
+                save();
                 Player bound = Bukkit.getPlayer(id);
+                if (bound != null) plugin.extras.sigil(bound);
                 if (bound != null) bound.showTitle(Title.title(Component.text("BOUND", NamedTextColor.GOLD),
                         Component.text("The Aether has claimed you.", NamedTextColor.YELLOW)));
             }
             openEffects(p, id);
         } else if (slot == 8) {
             plugin.setListed("second", menu.servant, false);
+            data.set("rank." + menu.servant, null);
             data.set("servants." + menu.servant, null);
             save();
             openServants(p);
+        } else if (slot == 12 || slot == 14) {
+            int rank = plugin.rank(menu.servant);
+            if (rank >= 8) {
+                AetherPlugin.msg(p, "Aether Eon is set by the UUID whitelist.");
+                return;
+            }
+            data.set("rank." + menu.servant, Math.max(1, Math.min(7, rank + (slot == 12 ? 1 : -1))));
+            data.set("servants." + menu.servant, null);
+            save();
+            Player changed = Bukkit.getPlayer(menu.servant);
+            if (changed != null) changed.showTitle(Title.title(AetherPlugin.rankName(plugin.rank(menu.servant)), Component.empty()));
+            openEffects(p, menu.servant);
         } else if (slot >= 0 && slot < BUFFS.size()) {
             String name = BUFFS.get(slot);
             int max = plugin.getConfig().getInt("max-effect-level");

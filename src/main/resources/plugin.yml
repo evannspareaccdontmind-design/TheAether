@@ -1,5 +1,5 @@
 name: AetherPlugin
-version: '2.0'
+version: '4.0'
 main: aether.AetherPlugin
 api-version: '1.21'
 commands:
