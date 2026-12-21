@@ -1,0 +1,11 @@
+name: AetherPlugin
+version: '1.0'
+main: aether.AetherPlugin
+api-version: '1.21'
+commands:
+  aether:
+    description: Open the Aether menu
+permissions:
+  aether.admin:
+    description: Manage the UUID whitelists
+    default: op
