@@ -4,6 +4,7 @@ import java.util.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.title.Title;
 import org.bukkit.*;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -14,6 +15,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -21,14 +23,15 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
 
 /** Menus, commands, action bar, auras and shortcuts. */
 final class Ui implements TabExecutor, Listener {
     private static final int[] ABILITY_SLOTS = {11, 12, 13, 14, 15, 21, 22, 23, 31};
     private static final int[] SPECIAL_SLOTS = {38, 39, 41, 42};
-    private static final String[] SPECIALS = {"Stormwrath of the Heavens", "Skyscream", "Aether Whisper", "Vanish"};
+    private static final String[] SPECIALS = {"Stormwrath of the Heavens", "Divine Force", "Aether Whisper", "Vanish"};
     private static final Material[] SPECIAL_ICONS = {Material.LIGHTNING_ROD, Material.ECHO_SHARD, Material.GOLD_NUGGET, Material.GLASS};
-    private static final String[] SPECIAL_HELP = {"A storm of bolts hunts your target.", "A sonic blast that ignores armor.",
+    private static final String[] SPECIAL_HELP = {"A storm of bolts hunts your target.", "A beam of force that ignores armor.",
             "Golden armor trims. Click again to undo.", "Fade from sight. Click again to return."};
     private static final String[] HELP = {"Golden lightning where you aim.", "Temporary flight with golden wings.",
             "Heal and cleanse harmful effects.", "A shield that absorbs damage.", "A shockwave around you.",
@@ -44,7 +47,7 @@ final class Ui implements TabExecutor, Listener {
 
     private final AetherPlugin plugin;
     private final Relics relics;
-    private final Map<UUID, Ability> last = new HashMap<>();
+    private final Map<UUID, Integer> selected = new HashMap<>(); // 0-8 abilities, 9-12 specials
     private final Set<String> cooling = new HashSet<>();
     private final Set<UUID> noAura = new HashSet<>();
     private double spin;
@@ -78,6 +81,7 @@ final class Ui implements TabExecutor, Listener {
                 if (hasPowers(p)) open(p, "main");
                 else return plugin.onCommand(s, c, label, new String[0]);
             }
+            case "tear" -> giveTear(p, args);
             case "guide" -> open(p, "guide");
             case "ranks" -> open(p, "ranks");
             case "info" -> {
@@ -109,7 +113,7 @@ final class Ui implements TabExecutor, Listener {
         List<String> options = new ArrayList<>();
         String first = args[0].toLowerCase(Locale.ROOT);
         if (args.length == 1) {
-            options.addAll(List.of("menu", "guide", "ranks", "help", "info", "cooldowns", "use", "particles", "item", "grant", "revoke"));
+            options.addAll(List.of("menu", "guide", "ranks", "help", "info", "cooldowns", "use", "particles", "tear", "item", "grant", "revoke"));
             if (s.hasPermission("aether.admin")) options.addAll(List.of("add", "remove", "list", "give", "weapon", "reload"));
         } else if (args.length == 2 && first.equals("use")) {
             for (Ability a : Ability.values()) options.add(a.name().toLowerCase(Locale.ROOT));
@@ -129,7 +133,8 @@ final class Ui implements TabExecutor, Listener {
                 "/aether ranks - the nine ranks", "/aether info - your rank and favor", "/aether cooldowns",
                 "/aether use <ability> - cast without the menu", "/aether particles - toggle your aura",
                 "/aether item - claim The Aether (bearer)", "/aether grant <player> <minutes>, /aether revoke <player>",
-                "Right-click The Aether: menu. Sneak + right-click: repeat last ability."}) AetherPlugin.msg(s, line);
+                "/aether tear <amount> - Ghast Tears that give tier I (bearer)",
+                "Right-click The Aether: use selected ability. Sneak + right-click: menu."}) AetherPlugin.msg(s, line);
     }
 
     private static Ability find(String name) {
@@ -139,7 +144,6 @@ final class Ui implements TabExecutor, Listener {
 
     private void cast(Player p, Ability a) {
         if (!plugin.can(p, a)) { AetherPlugin.msg(p, "You cannot use that. The bearer must carry The Aether."); return; }
-        last.put(p.getUniqueId(), a);
         plugin.use(p, a);
         if (left(p, a) > 0) p.sendActionBar(Component.text("✦ " + a.title + " ✦", NamedTextColor.GOLD));
     }
@@ -185,15 +189,16 @@ final class Ui implements TabExecutor, Listener {
             for (Ability a : Ability.values()) {
                 boolean can = plugin.can(p, a);
                 long wait = left(p, a);
-                String status = guide ? "Cooldown: " + (int) plugin.getConfig().getDouble("abilities." + a.name() + ".cooldown") + "s"
-                        : !can ? "Locked" : wait > 0 ? "Ready in " + wait + "s" : "Click to cast";
+                String status = guide ? "Cooldown: " + (int) plugin.cooldownSeconds("abilities." + a.name() + ".cooldown") + "s"
+                        : !can ? "Locked" : picked(p, a.ordinal()) ? "Selected - right-click to use"
+                        : wait > 0 ? "Ready in " + wait + "s" : "Click to select";
                 Material m = !guide && (!can || wait > 0) ? Material.GRAY_DYE : a.icon;
-                inv.setItem(ABILITY_SLOTS[a.ordinal()], icon(m, a.title, NamedTextColor.GOLD, !guide && can && wait == 0,
+                inv.setItem(ABILITY_SLOTS[a.ordinal()], icon(m, a.title, NamedTextColor.GOLD, !guide && picked(p, a.ordinal()),
                         HELP[a.ordinal()], status));
             }
             for (int i = 0; i < 4; i++)
-                inv.setItem(SPECIAL_SLOTS[i], icon(SPECIAL_ICONS[i], SPECIALS[i], NamedTextColor.AQUA, false,
-                        SPECIAL_HELP[i], "Bearer only"));
+                inv.setItem(SPECIAL_SLOTS[i], icon(SPECIAL_ICONS[i], SPECIALS[i], NamedTextColor.AQUA, !guide && picked(p, 9 + i),
+                        SPECIAL_HELP[i], picked(p, 9 + i) ? "Selected - right-click to use" : "Bearer only"));
         }
         if (screen.page.equals("main")) {
             inv.setItem(4, icon(Material.NETHER_STAR, p.getName(), NamedTextColor.YELLOW, true,
@@ -207,7 +212,7 @@ final class Ui implements TabExecutor, Listener {
             inv.setItem(49, icon(Material.ARROW, "Back", NamedTextColor.YELLOW, false));
             if (screen.page.equals("guide")) {
                 inv.setItem(4, icon(Material.WRITABLE_BOOK, "How it works", NamedTextColor.YELLOW, false,
-                        "Right-click The Aether: menu", "Sneak + right-click: last ability",
+                        "Right-click The Aether: use", "Sneak + right-click: menu",
                         "Quests arrive on their own", "Skyrender can destroy The Aether"));
             }
         }
@@ -243,9 +248,9 @@ final class Ui implements TabExecutor, Listener {
         else if (slot == 49) p.closeInventory();
         else if (slot == 53 && bearer(p)) relics.openServants(p);
         for (Ability a : Ability.values())
-            if (slot == ABILITY_SLOTS[a.ordinal()] && plugin.can(p, a) && left(p, a) == 0) { p.closeInventory(); cast(p, a); }
+            if (slot == ABILITY_SLOTS[a.ordinal()] && plugin.can(p, a)) { p.closeInventory(); choose(p, a.ordinal()); }
         for (int i = 0; i < 4; i++)
-            if (slot == SPECIAL_SLOTS[i] && bearer(p)) { p.closeInventory(); plugin.extras.menu(p, 9 + i); }
+            if (slot == SPECIAL_SLOTS[i] && bearer(p)) { p.closeInventory(); choose(p, 9 + i); }
     }
 
     // ---------- shortcuts, welcome, action bar, aura ----------
@@ -254,9 +259,69 @@ final class Ui implements TabExecutor, Listener {
         Player p = e.getPlayer();
         if (e.getItem() == null || !holding(p)) return;
         e.setCancelled(true);
-        Ability a = last.get(p.getUniqueId());
-        if (p.isSneaking() && a != null) cast(p, a);
+        Integer pick = selected.get(p.getUniqueId());
+        if (!p.isSneaking() && pick != null) fire(p, pick);
         else if (hasPowers(p)) open(p, "main");
+    }
+
+    private boolean picked(Player p, int index) {
+        return Integer.valueOf(index).equals(selected.get(p.getUniqueId()));
+    }
+
+    private static String nameOf(int index) {
+        return index < 9 ? Ability.values()[index].title : SPECIALS[index - 9];
+    }
+
+    /** The bearer selects and then right-clicks; players without the item cast straight away. */
+    private void choose(Player p, int index) {
+        if (!bearer(p)) { fire(p, index); return; }
+        selected.put(p.getUniqueId(), index);
+        p.sendActionBar(Component.text("Selected " + nameOf(index) + " - right-click to use", NamedTextColor.GOLD));
+        p.playSound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1f, 1.8f);
+    }
+
+    private void fire(Player p, int index) {
+        if (index < 9) cast(p, Ability.values()[index]);
+        else plugin.extras.menu(p, index);
+    }
+
+    // ---------- the Ghast Tear ----------
+    private NamespacedKey tearKey() { return new NamespacedKey(plugin, "tear"); }
+
+    private boolean mayRank(Player p) {
+        return plugin.listed("holder", p.getUniqueId()) || p.hasPermission("aether.admin");
+    }
+
+    private void giveTear(Player p, String[] args) {
+        if (!mayRank(p)) { AetherPlugin.msg(p, "Only the bearer can summon that."); return; }
+        int amount = 1;
+        try { if (args.length > 1) amount = Math.max(1, Math.min(64, Integer.parseInt(args[1]))); }
+        catch (NumberFormatException e) { AetherPlugin.msg(p, "/aether tear <amount>"); return; }
+        ItemStack tear = icon(Material.GHAST_TEAR, "Tear of the Aether", NamedTextColor.AQUA, true,
+                "Right-click a player to make them", "a Servant of the Aether (tier I).");
+        ItemMeta meta = tear.getItemMeta();
+        meta.getPersistentDataContainer().set(tearKey(), PersistentDataType.BYTE, (byte) 1);
+        tear.setItemMeta(meta);
+        tear.setAmount(amount);
+        if (!p.getInventory().addItem(tear).isEmpty()) AetherPlugin.msg(p, "Your inventory is full.");
+    }
+
+    @EventHandler public void onTear(PlayerInteractEntityEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND || !(e.getRightClicked() instanceof Player target)) return;
+        Player p = e.getPlayer();
+        ItemStack tear = p.getInventory().getItemInMainHand();
+        if (!tear.hasItemMeta() || !tear.getItemMeta().getPersistentDataContainer().has(tearKey(), PersistentDataType.BYTE)) return;
+        e.setCancelled(true);
+        if (!mayRank(p)) { AetherPlugin.msg(p, "Only the bearer can use this."); return; }
+        if (plugin.rank(target.getUniqueId()) > 0) { AetherPlugin.msg(p, target.getName() + " already has a rank."); return; }
+        relics.data.set("rank." + target.getUniqueId(), 1);
+        relics.save();
+        tear.setAmount(tear.getAmount() - 1);
+        plugin.extras.sigil(target);
+        target.showTitle(Title.title(AetherPlugin.rankName(1), Component.text("The Aether has claimed you.", NamedTextColor.GOLD)));
+        target.getWorld().spawnParticle(Particle.END_ROD, target.getLocation().add(0, 1, 0), 60, 0.4, 0.8, 0.4, 0.05);
+        target.getWorld().playSound(target.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 1f, 1.5f);
+        AetherPlugin.msg(p, target.getName() + " is now a Servant of the Aether.");
     }
 
     private boolean holding(Player p) {
@@ -286,9 +351,13 @@ final class Ui implements TabExecutor, Listener {
                     p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.7f, 1.5f);
                 }
             }
-            Ability a = last.get(p.getUniqueId());
-            if (a != null && holding(p))
-                p.sendActionBar(Component.text(a.title + (left(p, a) == 0 ? " - ready" : " - " + left(p, a) + "s"), NamedTextColor.GOLD));
+            Integer pick = selected.get(p.getUniqueId());
+            if (pick == null || !holding(p)) continue;
+            long wait = 0;
+            if (pick < 9) wait = left(p, Ability.values()[pick]);
+            else if (pick < 11) wait = Math.max(0, (plugin.extras.cooldowns.getOrDefault(
+                    p.getUniqueId() + (pick == 9 ? "lightning" : "divine-force"), 0L) - System.currentTimeMillis() + 999) / 1000);
+            p.sendActionBar(Component.text(nameOf(pick) + (wait == 0 ? " - right-click to use" : " - " + wait + "s"), NamedTextColor.GOLD));
         }
     }
 

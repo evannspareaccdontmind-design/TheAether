@@ -128,7 +128,7 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         if (listed("holder", p.getUniqueId())) menu.inv.setItem(13, item(Material.GOLD_INGOT, "Bind the second rank"));
         if (listed("holder", p.getUniqueId())) {
             menu.inv.setItem(9, item(Material.LIGHTNING_ROD, "Stormwrath of the Heavens"));
-            menu.inv.setItem(10, item(Material.ECHO_SHARD, "Skyscream"));
+            menu.inv.setItem(10, item(Material.ECHO_SHARD, "Divine Force"));
             menu.inv.setItem(11, item(Material.GOLD_NUGGET, "Aether Whisper (on/off)"));
             menu.inv.setItem(12, item(Material.GLASS, "Vanish (on/off)"));
         }
@@ -218,8 +218,13 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         return true;
     }
 
+    double cooldownSeconds(String path) {
+        double all = getConfig().getDouble("global-cooldown");
+        return all > 0 ? all : getConfig().getDouble(path);
+    }
+
     private void cooldown(Player p, Ability a) {
-        cooldowns.put(p.getUniqueId() + a.name(), System.currentTimeMillis() + (long) (num(a, "cooldown") * 1000));
+        cooldowns.put(p.getUniqueId() + a.name(), System.currentTimeMillis() + (long) (cooldownSeconds("abilities." + a.name() + ".cooldown") * 1000));
     }
 
     void use(Player p, Ability a) {

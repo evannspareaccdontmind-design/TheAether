@@ -34,8 +34,8 @@ heartbeat-range: 80
 
 # Stormwrath of the Heavens (damage is per bolt, before armor)
 lightning: { range: 60, bolts: 8, interval-ticks: 3, around-bolts: 3, around-radius: 4.0, cooldown-seconds: 10, damage-per-bolt: 10.0 }
-# Skyscream (ignores armor and enchantments)
-sonic: { damage: 24.0, range: 40, cooldown-seconds: 30, charge-ticks: 12, knockback: 1.5 }
+# Divine Force (damage in health points: 100 = 50 hearts)
+divine-force: { damage: 100.0, range: 48, radius: 1.5, cooldown-seconds: 30 }
 totem-cooldown-seconds: 300
 vanish-hide-from-owners: true
 kill-window-seconds: 8
@@ -55,3 +55,6 @@ rank-effects:
   6: { speed: 2, strength: 2, fire_resistance: 1, resistance: 1 }
   7: { speed: 2, strength: 2, fire_resistance: 1, resistance: 1, regeneration: 1 }
   8: { speed: 2, strength: 2, fire_resistance: 1, resistance: 2, regeneration: 1, haste: 2 }
+
+# One cooldown for every ability, in seconds. Set to 0 to use the separate cooldowns above.
+global-cooldown: 5

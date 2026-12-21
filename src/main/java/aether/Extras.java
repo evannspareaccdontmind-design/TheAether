@@ -33,7 +33,7 @@ final class Extras implements Listener {
     private final AetherPlugin plugin;
     private final Relics relics;
     private final NamespacedKey trimKey;
-    private final Map<String, Long> cooldowns = new HashMap<>();
+    final Map<String, Long> cooldowns = new HashMap<>();
     private final Map<UUID, Hit> hits = new HashMap<>();
     private final Set<UUID> vanished = new HashSet<>();
     private final Set<UUID> whispering = new HashSet<>();
@@ -54,7 +54,7 @@ final class Extras implements Listener {
     void menu(Player p, int slot) {
         if (!bearer(p)) return;
         if (slot == 9) stormwrath(p);
-        if (slot == 10) skyscream(p);
+        if (slot == 10) divineForce(p);
         if (slot == 11) { if (whispering.contains(p.getUniqueId())) unwhisper(p); else whisper(p); }
         if (slot == 12) vanish(p, !vanished.contains(p.getUniqueId()));
     }
@@ -68,7 +68,7 @@ final class Extras implements Listener {
     }
 
     private void cooldown(Player p, String attack) {
-        cooldowns.put(p.getUniqueId() + attack, System.currentTimeMillis() + (long) (num(attack + ".cooldown-seconds") * 1000));
+        cooldowns.put(p.getUniqueId() + attack, System.currentTimeMillis() + (long) (plugin.cooldownSeconds(attack + ".cooldown-seconds") * 1000));
     }
 
     private boolean valid(Player p, Entity e) {
@@ -104,36 +104,55 @@ final class Extras implements Listener {
         }
     }
 
-    private void skyscream(Player p) {
-        if (!ready(p, "sonic")) return;
-        cooldown(p, "sonic");
-        p.getWorld().playSound(p.getLocation(), Sound.ENTITY_WARDEN_SONIC_CHARGE, 2f, 1.2f);
-        plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-            if (!p.isOnline() || p.isDead()) return;
-            Location at = p.getEyeLocation();
-            Vector dir = at.getDirection();
-            p.getWorld().playSound(at, Sound.ENTITY_WARDEN_SONIC_BOOM, 2f, 1.2f);
-            Set<Entity> done = new HashSet<>();
-            boolean landed = false;
-            for (int d = 1; d <= (int) num("sonic.range"); d++) {
-                Location point = at.clone().add(dir.clone().multiply(d));
-                if (point.getBlock().getType().isOccluding()) break;
-                point.getWorld().spawnParticle(Particle.SONIC_BOOM, point, 1);
-                for (Entity e : point.getWorld().getNearbyEntities(point, 1, 1, 1)) {
-                    if (!valid(p, e) || !done.add(e)) continue;
-                    LivingEntity t = (LivingEntity) e;
-                    hits.put(t.getUniqueId(), new Hit(p.getUniqueId(), "Skyscream", System.currentTimeMillis()));
-                    double before = t.getHealth() + t.getAbsorptionAmount();
-                    t.damage(num("sonic.damage"), DamageSource.builder(DamageType.SONIC_BOOM)
-                            .withCausingEntity(p).withDirectEntity(p).build());
-                    if (t.getHealth() + t.getAbsorptionAmount() < before) {
-                        t.setVelocity(dir.clone().multiply(num("sonic.knockback")).setY(0.4));
-                        landed = true;
-                    }
-                }
+    private static void sparks(Location at, int electric, int crit, int cloud, int flash) {
+        World w = at.getWorld();
+        w.spawnParticle(Particle.ELECTRIC_SPARK, at, electric, 0, 0, 0, 0);
+        w.spawnParticle(Particle.CRIT, at, crit, 0, 0, 0, 0);
+        w.spawnParticle(Particle.CLOUD, at, cloud, 0, 0, 0, 0);
+        if (flash > 0) w.spawnParticle(Particle.FLASH, at, flash, 0, 0, 0, 0, Color.WHITE);
+    }
+
+    private void divineForce(Player p) {
+        if (!ready(p, "divine-force")) return;
+        cooldown(p, "divine-force");
+        p.getWorld().playSound(p.getLocation(), Sound.ENTITY_WARDEN_SONIC_CHARGE, 1f, 1f);
+        p.getWorld().playSound(p.getLocation(), Sound.ENTITY_WARDEN_HEARTBEAT, 1f, 1f);
+        for (int i = 0; i < 5; i++) {
+            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                if (p.isOnline() && !p.isDead()) sparks(p.getEyeLocation(), 15, 10, 8, 0);
+            }, i * 2L);
+        }
+        plugin.getServer().getScheduler().runTaskLater(plugin, () -> beam(p), 10L);
+    }
+
+    private void beam(Player p) {
+        if (!p.isOnline() || p.isDead()) return;
+        Location ray = p.getEyeLocation();
+        Vector step = ray.getDirection().multiply(0.5);
+        Set<Entity> done = new HashSet<>();
+        double radius = num("divine-force.radius");
+        boolean landed = false;
+        for (int i = 0; i < (int) (num("divine-force.range") * 2); i++) {
+            ray.add(step);
+            if (ray.getBlock().getType().isSolid()) break;
+            sparks(ray, 10, 6, 5, 0);
+            for (LivingEntity t : ray.getNearbyLivingEntities(radius)) {
+                if (!valid(p, t) || !done.add(t)) continue;
+                hits.put(t.getUniqueId(), new Hit(p.getUniqueId(), "Divine Force", System.currentTimeMillis()));
+                double before = t.getHealth() + t.getAbsorptionAmount();
+                t.damage(num("divine-force.damage"), DamageSource.builder(DamageType.SONIC_BOOM)
+                        .withCausingEntity(p).withDirectEntity(p).build());
+                if (t.getHealth() + t.getAbsorptionAmount() >= before) continue; // protected
+                landed = true;
+                Vector push = t.getLocation().toVector().subtract(p.getLocation().toVector()).setY(0);
+                if (push.lengthSquared() > 0.01) t.setVelocity(push.normalize().multiply(1.8).setY(0.4));
+                t.getWorld().playSound(t.getLocation(), Sound.ENTITY_WARDEN_SONIC_BOOM, 1f, 1f);
+                sparks(t.getLocation(), 35, 25, 20, 12);
             }
-            if (landed) progress(p, "SCREAM");
-        }, (long) num("sonic.charge-ticks"));
+        }
+        p.getWorld().playSound(p.getLocation(), Sound.ENTITY_WARDEN_SONIC_BOOM, 1f, 1f);
+        sparks(p.getEyeLocation(), 40, 30, 20, 10);
+        if (landed) progress(p, "SCREAM");
     }
 
     // ---------- vanish ----------
@@ -298,7 +317,7 @@ final class Extras implements Listener {
         switch (type) {
             case "KILL_MOBS" -> { goal = (int) num("quest.kill-count"); text = "Slay " + goal + " hostile mobs."; }
             case "LIGHTNING" -> { goal = (int) num("quest.lightning-count"); text = "Use Stormwrath " + goal + " times."; }
-            case "SCREAM" -> { goal = (int) num("quest.voidscream-count"); text = "Land Skyscream " + goal + " times."; }
+            case "SCREAM" -> { goal = (int) num("quest.voidscream-count"); text = "Land Divine Force " + goal + " times."; }
             case "SURVIVE" -> { minutes = (long) num("quest.survive-minutes"); text = "Survive for " + minutes + " minutes."; }
             default -> {
                 String name = targets.get(ThreadLocalRandom.current().nextInt(targets.size())).getName();
