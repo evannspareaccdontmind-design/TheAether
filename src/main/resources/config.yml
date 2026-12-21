@@ -1,6 +1,7 @@
 whitelist:
   holder: []   # the bearer: all nine abilities
   second: []   # 2nd highest rank
+  weapon: []   # always worthy of Skyrender
 # Abilities the 2nd rank may use, e.g. [RESTORATION, RIFT]. Empty = none.
 second-rank-abilities: []
 damage-players: true
@@ -17,3 +18,17 @@ abilities:
   GATEWAY:     { cooldown: 120, duration: 20 }
   OVERLOAD:    { cooldown: 180, duration: 20 }
   DOMINION:    { cooldown: 300, damage: 18, radius: 14 }
+
+# Effect levels as shown in game (2 = II, 0 = off)
+bearer-effects: { fire_resistance: 1 }
+servant-effects: { strength: 2, speed: 2, fire_resistance: 1 }
+max-effect-level: 5
+weapon:
+  chance: 25            # percent chance to be judged worthy
+  retry-seconds: 3600
+  range: 30
+  effects: { strength: 3, speed: 2, resistance: 2, fire_resistance: 1 }
+curse:
+  wither-seconds: 20
+  minutes: 60           # how long a destroyed bearer cannot receive the Aether
+heartbeat-range: 80

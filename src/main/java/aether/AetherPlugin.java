@@ -30,6 +30,8 @@ public class AetherPlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Gate> gates = new HashMap<>();
     private final Set<UUID> charging = new HashSet<>();
 
+    private Relics relics;
+
     private static final class Shield { double left; long end; Shield(double l, long e) { left = l; end = e; } }
     private record Gate(Location at, UUID target, long end) {}
 
@@ -45,6 +47,8 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         saveDefaultConfig();
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, this::tick, 2L, 2L);
+        relics = new Relics(this);
+        getServer().getPluginManager().registerEvents(relics, this);
     }
 
     @Override public void onDisable() {
@@ -52,12 +56,12 @@ public class AetherPlugin extends JavaPlugin implements Listener {
     }
 
     // ---------- access ----------
-    private boolean listed(String rank, UUID id) {
+    boolean listed(String rank, UUID id) {
         return getConfig().getStringList("whitelist." + rank).stream().anyMatch(s -> s.equalsIgnoreCase(id.toString()));
     }
 
     private boolean can(Player p, Ability a) {
-        if (listed("holder", p.getUniqueId())) return true;
+        if (listed("holder", p.getUniqueId())) return relics.hasAether(p) && !relics.cursed(p);
         return listed("second", p.getUniqueId()) && getConfig().getStringList("second-rank-abilities")
                 .stream().anyMatch(s -> s.equalsIgnoreCase(a.name()));
     }
@@ -68,7 +72,7 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         return overload.containsKey(p.getUniqueId()) ? getConfig().getDouble("overload-multiplier", 1.5) : 1;
     }
 
-    private static void msg(CommandSender s, String text) { s.sendMessage(Component.text(text, NamedTextColor.GOLD)); }
+    static void msg(CommandSender s, String text) { s.sendMessage(Component.text(text, NamedTextColor.GOLD)); }
 
     // ---------- command ----------
     @Override public boolean onCommand(CommandSender s, Command c, String label, String[] args) {
@@ -76,7 +80,8 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         if (!(s instanceof Player p)) return true;
         if (Arrays.stream(Ability.values()).noneMatch(a -> can(p, a))) { msg(p, "The Aether does not answer you."); return true; }
         Menu menu = new Menu(false);
-        menu.inv = Bukkit.createInventory(menu, 9, Component.text("The Aether"));
+        menu.inv = Bukkit.createInventory(menu, 18, Component.text("The Aether"));
+        if (listed("holder", p.getUniqueId())) menu.inv.setItem(13, item(Material.GOLD_INGOT, "Bind the second rank"));
         for (Ability a : Ability.values()) if (can(p, a)) menu.inv.setItem(a.ordinal(), item(a.icon, a.title));
         p.openInventory(menu.inv);
         return true;
@@ -86,8 +91,14 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         if (!s.hasPermission("aether.admin")) { msg(s, "No permission."); return; }
         if (args[0].equalsIgnoreCase("reload")) { reloadConfig(); msg(s, "Reloaded."); return; }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("give") || action.equals("weapon")) {
+            Player to = args.length > 1 ? Bukkit.getPlayerExact(args[1]) : null;
+            if (to == null) msg(s, "Name an online player.");
+            else relics.give(s, to, action.equals("weapon"));
+            return;
+        }
         String rank = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
-        if (!rank.equals("holder") && !rank.equals("second")) {
+        if (!rank.equals("holder") && !rank.equals("second") && !rank.equals("weapon")) {
             msg(s, "/aether add|remove <holder|second> <online name|uuid>, /aether list <holder|second>, /aether reload");
             return;
         }
@@ -107,7 +118,17 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         msg(s, "Updated " + rank + " whitelist.");
     }
 
-    private static ItemStack item(Material m, String name) {
+    void setListed(String rank, UUID id, boolean on) {
+        List<String> list = new ArrayList<>(getConfig().getStringList("whitelist." + rank));
+        list.removeIf(x -> x.equalsIgnoreCase(id.toString()));
+        if (on) list.add(id.toString());
+        getConfig().set("whitelist." + rank, list);
+        saveConfig();
+        Player changed = Bukkit.getPlayer(id);
+        if (!on && changed != null) { end(changed); changed.closeInventory(); }
+    }
+
+    static ItemStack item(Material m, String name) {
         ItemStack stack = new ItemStack(m);
         ItemMeta meta = stack.getItemMeta();
         meta.displayName(Component.text(name, NamedTextColor.GOLD));
@@ -130,6 +151,8 @@ public class AetherPlugin extends JavaPlugin implements Listener {
             if (menu.players) {
                 UUID target = menu.targets.get(slot);
                 if (target != null) openGate(p, Bukkit.getPlayer(target));
+            } else if (slot == 13 && listed("holder", p.getUniqueId()) && relics.hasAether(p)) {
+                relics.openServants(p);
             } else if (slot >= 0 && slot < Ability.values().length) {
                 use(p, Ability.values()[slot]);
             }
@@ -381,7 +404,7 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         sound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_BREAK);
     }
 
-    private void end(Player p) {
+    void end(Player p) {
         land(p);
         breakShield(p);
         gates.remove(p.getUniqueId());
