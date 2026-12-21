@@ -1,0 +1,19 @@
+whitelist:
+  holder: []   # the bearer: all nine abilities
+  second: []   # 2nd highest rank
+# Abilities the 2nd rank may use, e.g. [RESTORATION, RIFT]. Empty = none.
+second-rank-abilities: []
+damage-players: true
+protect-whitelisted: true   # whitelisted players cannot hurt each other with abilities
+overload-multiplier: 1.5
+# cooldown/duration in seconds, damage/heal/shield in health points (2 = 1 heart), range in blocks
+abilities:
+  WRATH:       { cooldown: 15,  damage: 10, radius: 4, range: 40 }
+  WINGS:       { cooldown: 90,  duration: 15, slow-fall: 8 }
+  RESTORATION: { cooldown: 60,  heal: 12 }
+  PROTECTION:  { cooldown: 60,  duration: 12, shield: 20 }
+  NOVA:        { cooldown: 30,  damage: 8, radius: 7 }
+  RIFT:        { cooldown: 10,  range: 12 }
+  GATEWAY:     { cooldown: 120, duration: 20 }
+  OVERLOAD:    { cooldown: 180, duration: 20 }
+  DOMINION:    { cooldown: 300, damage: 18, radius: 14 }
