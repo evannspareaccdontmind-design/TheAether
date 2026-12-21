@@ -197,6 +197,8 @@ final class Extras implements Listener {
         AetherPlugin.msg(p, "The whisper fades.");
     }
 
+    boolean hidden(Player p) { return vanished.contains(p.getUniqueId()); }
+
     void reset(Player p) {
         if (vanished.contains(p.getUniqueId())) vanish(p, false);
         if (whispering.contains(p.getUniqueId())) unwhisper(p);

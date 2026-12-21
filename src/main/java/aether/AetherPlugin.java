@@ -23,7 +23,7 @@ public class AetherPlugin extends JavaPlugin implements Listener {
     private static final Particle.DustOptions GOLD = new Particle.DustOptions(Color.fromRGB(255, 200, 40), 1.5f);
     private static final Particle.DustOptions WHITE = new Particle.DustOptions(Color.WHITE, 1.3f);
 
-    private final Map<String, Long> cooldowns = new HashMap<>();
+    final Map<String, Long> cooldowns = new HashMap<>();
     private final Map<UUID, Long> flying = new HashMap<>();
     private final Map<UUID, Long> overload = new HashMap<>();
     private final Map<UUID, Shield> shields = new HashMap<>();
@@ -52,6 +52,10 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(relics, this);
         extras = new Extras(this, relics);
         getServer().getPluginManager().registerEvents(extras, this);
+        Ui ui = new Ui(this, relics);
+        getServer().getPluginManager().registerEvents(ui, this);
+        getCommand("aether").setExecutor(ui);
+        getCommand("aether").setTabCompleter(ui);
     }
 
     @Override public void onDisable() {
@@ -84,7 +88,7 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         return Component.text(RANKS[rank], net.kyori.adventure.text.format.TextColor.color(RANK_COLORS[rank]));
     }
 
-    private boolean can(Player p, Ability a) {
+    boolean can(Player p, Ability a) {
         if (listed("holder", p.getUniqueId())) return relics.hasAether(p) && !relics.cursed(p);
         return listed("second", p.getUniqueId()) && getConfig().getStringList("second-rank-abilities")
                 .stream().anyMatch(s -> s.equalsIgnoreCase(a.name()));
@@ -218,7 +222,7 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         cooldowns.put(p.getUniqueId() + a.name(), System.currentTimeMillis() + (long) (num(a, "cooldown") * 1000));
     }
 
-    private void use(Player p, Ability a) {
+    void use(Player p, Ability a) {
         if (!ready(p, a)) return;
         boolean used = switch (a) {
             case WRATH -> wrath(p);
