@@ -1,11 +1,12 @@
-name: AetherPlugin
-version: '5.3'
-main: aether.AetherPlugin
+name: TheAether
+version: 1.0.0
+main: com.aether.plugin.TheAether
 api-version: '1.21'
+author: Aether
 commands:
   aether:
-    description: Open the Aether menu
-permissions:
-  aether.admin:
-    description: Manage the UUID whitelists
-    default: op
+    description: The Aether main command
+    usage: /aether [tear|bearers|info|remove|reload]
+  eon:
+    description: Open the Eon abilities menu
+permissions: {}
