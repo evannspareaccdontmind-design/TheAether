@@ -1,5 +1,5 @@
 plugins { java }
-version = "1.0"
+version = "2.0"
 repositories {
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
