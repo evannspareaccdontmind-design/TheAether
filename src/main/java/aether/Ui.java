@@ -30,6 +30,13 @@ import org.bukkit.persistence.PersistentDataType;
 final class Ui implements TabExecutor, Listener {
     private static final int[] ABILITY_SLOTS = {11, 12, 13, 14, 15, 21, 22, 23, 31};
     private static final int[] SPECIAL_SLOTS = {38, 39, 41, 42};
+    private static final int[] POWER_SLOTS = {28, 29, 30, 32, 33};
+    private static final int TRIMS_SLOT = 34;
+    private static final String[] POWERS = {"Ascend to a Member", "Summon a Member", "Summon All Members", "Execution", "Aether Blessing"};
+    private static final Material[] POWER_ICONS = {Material.ENDER_EYE, Material.RECOVERY_COMPASS, Material.BELL, Material.NETHERITE_AXE, Material.GLOW_BERRIES};
+    private static final String[] POWER_HELP = {"Travel to an Aether member.", "Call one member to you.",
+            "Call every member to you.", "Pass judgment on someone.", "Heal and shield nearby members."};
+    private static final Particle.DustOptions HALO = new Particle.DustOptions(Color.fromRGB(255, 215, 80), 1f);
     private static final String[] SPECIALS = {"Stormwrath of the Heavens", "Divine Force", "Aether Whisper", "Vanish"};
     private static final Material[] SPECIAL_ICONS = {Material.LIGHTNING_ROD, Material.ECHO_SHARD, Material.GOLD_NUGGET, Material.GLASS};
     private static final String[] SPECIAL_HELP = {"A storm of bolts hunts your target.", "A beam of force that ignores armor.",
@@ -80,9 +87,12 @@ final class Ui implements TabExecutor, Listener {
         if (!(s instanceof Player p)) return plugin.onCommand(s, c, label, args);
         switch (sub) {
             case "menu" -> {
-                if (hasPowers(p)) open(p, "main");
+                if (hasPowers(p) || plugin.rank(p.getUniqueId()) > 0) open(p, "main");
                 else return plugin.onCommand(s, c, label, new String[0]);
             }
+            case "trims" -> plugin.trims.open(p);
+            case "members" -> members(p);
+            case "ability" -> ability(p, args);
             case "tear" -> giveTear(p, args);
             case "debug" -> {
                 if (!debugging.remove(p.getUniqueId())) debugging.add(p.getUniqueId());
@@ -120,10 +130,14 @@ final class Ui implements TabExecutor, Listener {
         List<String> options = new ArrayList<>();
         String first = args[0].toLowerCase(Locale.ROOT);
         if (args.length == 1) {
-            options.addAll(List.of("menu", "guide", "ranks", "help", "info", "cooldowns", "use", "particles", "tear", "item", "grant", "revoke"));
+            options.addAll(List.of("menu", "guide", "ranks", "help", "info", "cooldowns", "use", "particles", "tear", "item", "grant", "revoke", "ability", "trims", "members"));
             if (s.hasPermission("aether.admin")) options.addAll(List.of("add", "remove", "list", "give", "weapon", "reload"));
         } else if (args.length == 2 && first.equals("use")) {
             for (Ability a : Ability.values()) options.add(a.name().toLowerCase(Locale.ROOT));
+        } else if (args.length == 2 && first.equals("ability")) {
+            options.addAll(List.of("trims", "ascend", "summon", "summonall", "blessing", "execute"));
+        } else if (args.length == 3 && first.equals("ability")) {
+            return null;
         } else if (args.length == 2 && List.of("add", "remove", "list").contains(first)) {
             options.addAll(List.of("holder", "second", "weapon"));
         } else if (args.length == 2 && List.of("give", "weapon", "grant", "revoke").contains(first)
@@ -139,7 +153,8 @@ final class Ui implements TabExecutor, Listener {
         for (String line : new String[] {"--- The Aether ---", "/aether - open your menu", "/aether guide - what you can do",
                 "/aether ranks - the nine ranks", "/aether info - your rank and favor", "/aether cooldowns",
                 "/aether use <ability> - cast without the menu", "/aether particles - toggle your aura",
-                "/aether item - claim The Aether (bearer)", "/aether grant <player> <minutes>, /aether revoke <player>",
+                "/aether item - claim The Aether (bearer)", "/aether members - who is online in the Aether",
+                "/aether ability - trims (tier II+), teleports, blessing and execution", "/aether grant <player> <minutes>, /aether revoke <player>",
                 "/aether tear <amount> - Ghast Tears that give tier I (bearer)",
                 "Right-click The Aether: use selected ability. Sneak + right-click: menu."}) AetherPlugin.msg(s, line);
     }
@@ -147,6 +162,39 @@ final class Ui implements TabExecutor, Listener {
     private static Ability find(String name) {
         for (Ability a : Ability.values()) if (a.name().equalsIgnoreCase(name)) return a;
         return null;
+    }
+
+    private void members(Player p) {
+        List<Player> list = new ArrayList<>();
+        for (Player o : Bukkit.getOnlinePlayers()) if (plugin.rank(o.getUniqueId()) > 0) list.add(o);
+        list.sort((x, y) -> plugin.rank(y.getUniqueId()) - plugin.rank(x.getUniqueId()));
+        if (list.isEmpty()) { AetherPlugin.msg(p, "No Aether members are online."); return; }
+        for (Player o : list)
+            p.sendMessage(Component.text(" - " + o.getName() + ": ", NamedTextColor.GRAY)
+                    .append(AetherPlugin.rankName(plugin.rank(o.getUniqueId()))));
+    }
+
+    private void ability(Player p, String[] args) {
+        String name = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
+        Player target = args.length > 2 ? Bukkit.getPlayerExact(args[2]) : null;
+        switch (name) {
+            case "trims" -> plugin.trims.open(p);
+            case "ascend" -> { if (target != null) plugin.powers.ascend(p, target); else plugin.powers.picker(p, Powers.Mode.ASCEND); }
+            case "summon" -> { if (target != null) plugin.powers.summon(p, target); else plugin.powers.picker(p, Powers.Mode.SUMMON); }
+            case "execute" -> { if (target != null) plugin.powers.execute(p, target); else plugin.powers.picker(p, Powers.Mode.EXECUTE); }
+            case "summonall" -> plugin.powers.summonAll(p);
+            case "blessing" -> plugin.powers.blessing(p);
+            default -> {
+                for (String line : new String[] {"--- Aether abilities ---", "/aether ability trims - restyle your armor (tier II+)",
+                        "/aether ability ascend [player] - travel to a member", "/aether ability summon [player] - call a member to you",
+                        "/aether ability summonall - call every member", "/aether ability blessing - heal nearby members",
+                        "/aether ability execute [player] - pass judgment"}) AetherPlugin.msg(p, line);
+            }
+        }
+    }
+
+    void openMain(Player p) {
+        if (hasPowers(p) || plugin.rank(p.getUniqueId()) > 0) open(p, "main"); else p.closeInventory();
     }
 
     private void cast(Player p, Ability a) {
@@ -206,6 +254,12 @@ final class Ui implements TabExecutor, Listener {
             for (int i = 0; i < 4; i++)
                 inv.setItem(SPECIAL_SLOTS[i], icon(SPECIAL_ICONS[i], SPECIALS[i], NamedTextColor.AQUA, !guide && picked(p, 9 + i),
                         SPECIAL_HELP[i], picked(p, 9 + i) ? "Selected - right-click to use" : "Bearer only"));
+            for (int i = 0; i < 5; i++)
+                inv.setItem(POWER_SLOTS[i], icon(POWER_ICONS[i], POWERS[i], NamedTextColor.LIGHT_PURPLE, !guide && picked(p, 13 + i),
+                        POWER_HELP[i], picked(p, 13 + i) ? "Selected - right-click to use" : "Bearer only"));
+            if (plugin.rank(p.getUniqueId()) >= 2)
+                inv.setItem(TRIMS_SLOT, icon(Material.SMITHING_TABLE, "Armor Trims", NamedTextColor.GREEN, false,
+                        "Restyle your armor", "Tier II and up", "/aether ability trims"));
         }
         if (screen.page.equals("main")) {
             inv.setItem(4, icon(Material.NETHER_STAR, p.getName(), NamedTextColor.YELLOW, true,
@@ -258,11 +312,14 @@ final class Ui implements TabExecutor, Listener {
             if (slot == ABILITY_SLOTS[a.ordinal()] && plugin.can(p, a)) { p.closeInventory(); choose(p, a.ordinal()); }
         for (int i = 0; i < 4; i++)
             if (slot == SPECIAL_SLOTS[i] && bearer(p)) { p.closeInventory(); choose(p, 9 + i); }
+        for (int i = 0; i < 5; i++)
+            if (slot == POWER_SLOTS[i] && bearer(p)) { p.closeInventory(); choose(p, 13 + i); }
+        if (slot == TRIMS_SLOT && plugin.rank(p.getUniqueId()) >= 2) plugin.trims.open(p);
     }
 
     // ---------- shortcuts, welcome, action bar, aura ----------
     @EventHandler public void onUse(PlayerInteractEvent e) {
-        if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
+        if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         Player p = e.getPlayer();
         if (debugging.contains(p.getUniqueId())) {
             Integer chosen = selected.get(p.getUniqueId());
@@ -270,7 +327,7 @@ final class Ui implements TabExecutor, Listener {
                     + " holderListed=" + plugin.listed("holder", p.getUniqueId()) + " cursed=" + relics.cursed(p)
                     + " sneaking=" + p.isSneaking() + " selected=" + (chosen == null ? "none" : nameOf(chosen)));
         }
-        if (e.getItem() == null || !holding(p)) return;
+        if (!isAether(e.getItem())) return; // works from the main hand or the offhand
         e.setCancelled(true);
         Integer pick = selected.get(p.getUniqueId());
         if (!p.isSneaking() && pick != null) fire(p, pick);
@@ -282,7 +339,7 @@ final class Ui implements TabExecutor, Listener {
     }
 
     private static String nameOf(int index) {
-        return index < 9 ? Ability.values()[index].title : SPECIALS[index - 9];
+        return index < 9 ? Ability.values()[index].title : index < 13 ? SPECIALS[index - 9] : POWERS[index - 13];
     }
 
     /** The bearer selects and then right-clicks; players without the item cast straight away. */
@@ -295,7 +352,8 @@ final class Ui implements TabExecutor, Listener {
 
     private void fire(Player p, int index) {
         if (index < 9) cast(p, Ability.values()[index]);
-        else plugin.extras.menu(p, index);
+        else if (index < 13) plugin.extras.menu(p, index);
+        else plugin.powers.use(p, index);
     }
 
     // ---------- the Ghast Tear ----------
@@ -347,10 +405,13 @@ final class Ui implements TabExecutor, Listener {
         else if (hasPowers(p)) open(p, "main");
     }
 
-    private boolean holding(Player p) {
-        ItemStack item = p.getInventory().getItemInMainHand();
-        return item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().getKeys().stream()
+    private static boolean isAether(ItemStack item) {
+        return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().getKeys().stream()
                 .anyMatch(k -> k.getKey().equals("aether"));
+    }
+
+    private boolean holding(Player p) {
+        return isAether(p.getInventory().getItemInMainHand()) || isAether(p.getInventory().getItemInOffHand());
     }
 
     @EventHandler public void onJoin(PlayerJoinEvent e) {
@@ -378,8 +439,8 @@ final class Ui implements TabExecutor, Listener {
             if (pick == null || !holding(p)) continue;
             long wait = 0;
             if (pick < 9) wait = left(p, Ability.values()[pick]);
-            else if (pick < 11) wait = Math.max(0, (plugin.extras.cooldowns.getOrDefault(
-                    p.getUniqueId() + (pick == 9 ? "lightning" : "divine-force"), 0L) - System.currentTimeMillis() + 999) / 1000);
+            else if (pick < 11 || pick >= 13) wait = Math.max(0, (plugin.extras.cooldowns.getOrDefault(
+                    p.getUniqueId() + (pick == 9 ? "lightning" : pick == 10 ? "divine-force" : Powers.KEYS[pick - 13]), 0L) - System.currentTimeMillis() + 999) / 1000);
             p.sendActionBar(Component.text(nameOf(pick) + (wait == 0 ? " - right-click to use" : " - " + wait + "s"), NamedTextColor.GOLD));
         }
     }
@@ -387,12 +448,21 @@ final class Ui implements TabExecutor, Listener {
     private void aura() {
         spin += 0.4;
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (noAura.contains(p.getUniqueId()) || !bearer(p) || p.isInvisible()
-                    || p.getGameMode() == GameMode.SPECTATOR || plugin.extras.hidden(p)) continue;
-            for (int i = 0; i < 2; i++) {
-                double angle = spin + Math.PI * i;
-                Location at = p.getLocation().add(Math.cos(angle) * 0.8, 0.2 + (spin % 2), Math.sin(angle) * 0.8);
-                p.getWorld().spawnParticle(Particle.END_ROD, at, 1, 0, 0, 0, 0);
+            if (noAura.contains(p.getUniqueId()) || p.isInvisible() || p.getGameMode() == GameMode.SPECTATOR
+                    || plugin.extras.hidden(p)) continue;
+            Location base = p.getLocation();
+            if (bearer(p)) {
+                for (int i = 0; i < 2; i++) {
+                    double angle = spin + Math.PI * i;
+                    p.getWorld().spawnParticle(Particle.END_ROD, base.clone().add(Math.cos(angle) * 0.8, 0.2 + (spin % 2), Math.sin(angle) * 0.8), 1, 0, 0, 0, 0);
+                }
+                for (int i = 0; i < 8; i++) {
+                    double angle = Math.PI * 2 * i / 8 + spin;
+                    p.getWorld().spawnParticle(Particle.DUST, base.clone().add(Math.cos(angle) * 0.35, 2.3, Math.sin(angle) * 0.35), 1, 0, 0, 0, 0, HALO);
+                }
+            } else if (plugin.rank(p.getUniqueId()) >= 6) {
+                double angle = spin * 2;
+                p.getWorld().spawnParticle(Particle.END_ROD, base.clone().add(Math.cos(angle) * 0.6, 0.1, Math.sin(angle) * 0.6), 1, 0, 0, 0, 0);
             }
         }
     }

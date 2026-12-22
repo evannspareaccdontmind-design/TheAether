@@ -1,3 +1,12 @@
+# HARD WHITELIST: while hard-whitelist is true, the holder, second rank and Skyrender lists
+# can only be changed in this file (commands refuse). Add UUIDs below, then run /aether reload:
+#   whitelist:
+#     holder:
+#       - "e3709ce0-b4c4-44cf-9619-3e41e4079ce5"
+#     second:
+#       - "another-uuid-here"
+hard-whitelist: true
+
 whitelist:
   holder: []   # the bearer: all nine abilities
   second: []   # 2nd highest rank
@@ -58,3 +67,26 @@ rank-effects:
 
 # One cooldown for every ability, in seconds. Set to 0 to use the separate cooldowns above.
 global-cooldown: 5
+
+ascend: { cooldown-seconds: 5 }
+summon: { cooldown-seconds: 5 }
+summon-all: { cooldown-seconds: 30 }
+blessing: { cooldown-seconds: 30, radius: 40 }
+execution:
+  cooldown-seconds: 30
+  # "<Player> was Executed on <one of these>." %day% becomes today's weekday.
+  places:
+    - "the Golden Altar of Dawn"
+    - "a cloud that was definitely not safe to stand on"
+    - "the Seventh Step of the Celestial Staircase"
+    - "the Day of Reckoning (rescheduled twice)"
+    - "the Eternal Throne of the Aether, in front of everyone"
+    - "a perfectly ordinary %day%, by order of the Bearer"
+    - "the Feast of Falling Stars"
+    - "the Last Page of the Book of Heaven"
+    - "a beam of light that did not care"
+    - "the Hour of Golden Silence"
+    - "the Grand Balcony of the Sky, to polite applause"
+    - "the Day the Stars Filed a Complaint"
+    - "the Altar of Second Chances (none were given)"
+    - "a %day% the heavens had been dreading"

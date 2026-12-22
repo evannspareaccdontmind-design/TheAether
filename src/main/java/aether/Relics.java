@@ -263,7 +263,10 @@ final class Relics implements Listener {
             }
             openEffects(p, id);
         } else if (slot == 8) {
-            plugin.setListed("second", menu.servant, false);
+            if (plugin.rank(menu.servant) >= 8) {
+                AetherPlugin.msg(p, "That rank is set in config.yml.");
+                return;
+            }
             data.set("rank." + menu.servant, null);
             data.set("servants." + menu.servant, null);
             save();
