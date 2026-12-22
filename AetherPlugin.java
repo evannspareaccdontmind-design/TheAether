@@ -32,6 +32,9 @@ public class AetherPlugin extends JavaPlugin implements Listener {
 
     private Relics relics;
     Extras extras;
+    Ui ui;
+    Trims trims;
+    Powers powers;
 
     private static final class Shield { double left; long end; Shield(double l, long e) { left = l; end = e; } }
     private record Gate(Location at, UUID target, long end) {}
@@ -52,7 +55,11 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(relics, this);
         extras = new Extras(this, relics);
         getServer().getPluginManager().registerEvents(extras, this);
-        Ui ui = new Ui(this, relics);
+        trims = new Trims(this);
+        getServer().getPluginManager().registerEvents(trims, this);
+        powers = new Powers(this, relics, extras);
+        getServer().getPluginManager().registerEvents(powers, this);
+        ui = new Ui(this, relics);
         getServer().getPluginManager().registerEvents(ui, this);
         getCommand("aether").setExecutor(ui);
         getCommand("aether").setTabCompleter(ui);
@@ -139,7 +146,14 @@ public class AetherPlugin extends JavaPlugin implements Listener {
 
     private void admin(CommandSender s, String[] args) {
         if (!s.hasPermission("aether.admin")) { msg(s, "No permission."); return; }
-        if (args[0].equalsIgnoreCase("reload")) { reloadConfig(); msg(s, "Reloaded."); return; }
+        if (args[0].equalsIgnoreCase("reload")) {
+            reloadConfig();
+            for (Player online : Bukkit.getOnlinePlayers()) if (rank(online.getUniqueId()) < 9) end(online);
+            msg(s, "Reloaded. Holders: " + getConfig().getStringList("whitelist.holder").size()
+                    + ", second rank: " + getConfig().getStringList("whitelist.second").size()
+                    + ", Skyrender: " + getConfig().getStringList("whitelist.weapon").size());
+            return;
+        }
         String action = args[0].toLowerCase(Locale.ROOT);
         if (action.equals("give") || action.equals("weapon")) {
             Player to = args.length > 1 ? Bukkit.getPlayerExact(args[1]) : null;
@@ -154,6 +168,10 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         }
         List<String> list = new ArrayList<>(getConfig().getStringList("whitelist." + rank));
         if (action.equals("list")) { msg(s, rank + ": " + list); return; }
+        if (getConfig().getBoolean("hard-whitelist") && (action.equals("add") || action.equals("remove"))) {
+            msg(s, "Hard whitelist is on. Edit whitelist." + rank + " in config.yml, then use /aether reload.");
+            return;
+        }
         if (args.length < 3 || !(action.equals("add") || action.equals("remove"))) { msg(s, "Use add or remove with a name or UUID."); return; }
         Player online = Bukkit.getPlayerExact(args[2]);
         UUID id;
@@ -324,7 +342,7 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private static boolean safe(Location l) {
+    static boolean safe(Location l) {
         Block feet = l.getBlock(), head = feet.getRelative(0, 1, 0), floor = feet.getRelative(0, -1, 0);
         for (Block b : new Block[] {feet, head})
             if (!b.isPassable() || b.isLiquid() || b.getType().name().matches(".*(FIRE|POWDER_SNOW|PORTAL).*")) return false;

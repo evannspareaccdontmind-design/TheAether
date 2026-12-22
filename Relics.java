@@ -61,10 +61,7 @@ final class Relics implements Listener {
     }
 
     private static boolean carries(Player p, NamespacedKey key) {
-        // Check the offhand explicitly; do not rely on getContents() including it.
-        if (is(p.getInventory().getItemInOffHand(), key)) return true;
-        for (ItemStack item : p.getInventory().getStorageContents()) if (is(item, key)) return true;
-        for (ItemStack item : p.getInventory().getArmorContents()) if (is(item, key)) return true;
+        for (ItemStack item : p.getInventory().getContents()) if (is(item, key)) return true;
         return is(p.getItemOnCursor(), key);
     }
 
@@ -111,17 +108,7 @@ final class Relics implements Listener {
             UUID id = p.getUniqueId();
             if (plugin.getConfig().getBoolean("show-rank-names")) showRank(p);
             if (plugin.bound(id)) for (String b : BUFFS) buff(p, b, level(id, b));
-            boolean hasRelic = plugin.listed("holder", id) && hasAether(p) && !cursed(p);
-            var maxHealth = p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
-            if (maxHealth != null) {
-                double desiredMax = hasRelic ? 100.0 : 20.0;
-                if (Math.abs(maxHealth.getBaseValue() - desiredMax) > 0.001) {
-                    maxHealth.setBaseValue(desiredMax);
-                    if (hasRelic) p.setHealth(desiredMax);
-                    else if (p.getHealth() > desiredMax) p.setHealth(desiredMax);
-                }
-            }
-            if (!hasRelic) continue;
+            if (!plugin.listed("holder", id) || !hasAether(p)) continue;
             for (String b : BUFFS) buff(p, b, plugin.getConfig().getInt("bearer-effects." + b));
             double range = plugin.getConfig().getDouble("heartbeat-range");
             boolean near = wielders.stream().anyMatch(w -> w != p && w.getWorld() == p.getWorld()
@@ -180,13 +167,11 @@ final class Relics implements Listener {
 
     @EventHandler public void onStrike(PlayerInteractEvent e) {
         Player p = e.getPlayer();
-        if (e.getHand() == null || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
+        if (e.getHand() != EquipmentSlot.HAND || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
         if (!is(e.getItem(), weapon) || !worthy(p)) return;
         if (!(p.getTargetEntity(plugin.getConfig().getInt("weapon.range")) instanceof Player target) || !hasAether(target)) return;
         for (int i = 0; i < target.getInventory().getSize(); i++)
             if (is(target.getInventory().getItem(i), aether)) target.getInventory().setItem(i, null);
-        if (is(target.getItemInHand(EquipmentSlot.OFF_HAND), aether))
-            target.getInventory().setItemInOffHand(null);
         if (is(target.getItemOnCursor(), aether)) target.setItemOnCursor(null);
         data.set("curse." + target.getUniqueId(),
                 System.currentTimeMillis() + plugin.getConfig().getLong("curse.minutes") * 60000);
@@ -278,7 +263,10 @@ final class Relics implements Listener {
             }
             openEffects(p, id);
         } else if (slot == 8) {
-            plugin.setListed("second", menu.servant, false);
+            if (plugin.rank(menu.servant) >= 8) {
+                AetherPlugin.msg(p, "That rank is set in config.yml.");
+                return;
+            }
             data.set("rank." + menu.servant, null);
             data.set("servants." + menu.servant, null);
             save();

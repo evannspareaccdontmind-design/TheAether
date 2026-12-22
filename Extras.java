@@ -60,14 +60,14 @@ final class Extras implements Listener {
     }
 
     // ---------- attacks ----------
-    private boolean ready(Player p, String attack) {
+    boolean ready(Player p, String attack) {
         long left = cooldowns.getOrDefault(p.getUniqueId() + attack, 0L) - System.currentTimeMillis();
         if (left <= 0) return true;
         AetherPlugin.msg(p, "Ready in " + (left / 1000 + 1) + "s.");
         return false;
     }
 
-    private void cooldown(Player p, String attack) {
+    void cooldown(Player p, String attack) {
         cooldowns.put(p.getUniqueId() + attack, System.currentTimeMillis() + (long) (plugin.cooldownSeconds(attack + ".cooldown-seconds") * 1000));
     }
 
