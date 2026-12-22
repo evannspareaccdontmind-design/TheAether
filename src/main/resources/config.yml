@@ -90,3 +90,6 @@ execution:
     - "the Day the Stars Filed a Complaint"
     - "the Altar of Second Chances (none were given)"
     - "a %day% the heavens had been dreading"
+
+# Extra hearts the bearer gets while holding The Aether (50 = +50 hearts on top of the normal 10). 0 = off.
+held-bonus-hearts: 50

@@ -6,6 +6,9 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import org.bukkit.*;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
@@ -66,6 +69,7 @@ final class Ui implements TabExecutor, Listener {
         this.relics = relics;
         plugin.getServer().getScheduler().runTaskTimer(plugin, this::second, 20L, 20L);
         plugin.getServer().getScheduler().runTaskTimer(plugin, this::aura, 4L, 4L);
+        plugin.getServer().getScheduler().runTaskTimer(plugin, this::hearts, 5L, 5L);
     }
 
     private boolean bearer(Player p) {
@@ -190,6 +194,30 @@ final class Ui implements TabExecutor, Listener {
                         "/aether ability summonall - call every member", "/aether ability blessing - heal nearby members",
                         "/aether ability execute [player] - pass judgment"}) AetherPlugin.msg(p, line);
             }
+        }
+    }
+
+    /** Extra hearts while the bearer holds The Aether (main hand or offhand). */
+    private void hearts() {
+        double bonus = plugin.getConfig().getDouble("held-bonus-hearts") * 2;
+        for (Player p : Bukkit.getOnlinePlayers()) setHearts(p, bonus > 0 && bearer(p) && holding(p), bonus);
+    }
+
+    void clearHearts(Player p) { setHearts(p, false, 0); }
+
+    private void setHearts(Player p, boolean want, double bonus) {
+        AttributeInstance max = p.getAttribute(Attribute.MAX_HEALTH);
+        if (max == null) return;
+        NamespacedKey key = new NamespacedKey(plugin, "held_hearts");
+        AttributeModifier current = null;
+        for (AttributeModifier m : max.getModifiers()) if (key.equals(m.getKey())) current = m;
+        if (want && current == null) {
+            boolean wasFull = p.getHealth() >= max.getValue() - 0.5;
+            max.addTransientModifier(new AttributeModifier(key, bonus, AttributeModifier.Operation.ADD_NUMBER));
+            if (wasFull) p.setHealth(max.getValue()); // only fills the new hearts if you were already at full health
+        } else if (!want && current != null) {
+            max.removeModifier(current);
+            if (p.getHealth() > max.getValue()) p.setHealth(max.getValue());
         }
     }
 

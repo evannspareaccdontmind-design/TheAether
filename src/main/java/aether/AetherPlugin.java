@@ -69,6 +69,7 @@ public class AetherPlugin extends JavaPlugin implements Listener {
         for (Player p : Bukkit.getOnlinePlayers()) {
             end(p);
             if (extras != null) extras.reset(p);
+            if (ui != null) ui.clearHearts(p);
         }
     }
 
